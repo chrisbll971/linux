@@ -1465,7 +1465,9 @@ int lu_context_key_register(struct lu_context_key *key)
         LASSERT(key->lct_init != NULL);
         LASSERT(key->lct_fini != NULL);
         LASSERT(key->lct_tags != 0);
+#ifdef CONFIG_MODULES
         LASSERT(key->lct_owner != NULL);
+#endif
 
         result = -ENFILE;
 	atomic_set(&key->lct_used, 1);
@@ -1475,7 +1477,8 @@ int lu_context_key_register(struct lu_context_key *key)
 			continue;
 		key->lct_index = i;
 
-		if (strncmp("osd_", module_name(key->lct_owner), 4) == 0)
+		if (key->lct_owner &&
+		    strncmp("osd_", module_name(key->lct_owner), 4) == 0)
 			CFS_RACE_WAIT(OBD_FAIL_OBD_SETUP);
 
 		if (cmpxchg(&lu_keys[i], NULL, key) != NULL)
@@ -1508,9 +1511,11 @@ static void key_fini(struct lu_context *ctx, int index)
 		if (atomic_dec_and_test(&key->lct_used))
 			wake_up_var(&key->lct_used);
 
-		LASSERT(key->lct_owner != NULL);
+		LASSERT(key->lct_owner != NULL || !IS_ENABLED(CONFIG_MODULES));
 		if ((ctx->lc_tags & LCT_NOREF) == 0) {
+#ifdef CONFIG_MODULE_UNLOAD
 			LINVRNT(module_refcount(key->lct_owner) > 0);
+#endif
 			module_put(key->lct_owner);
 		}
 		ctx->lc_value[index] = NULL;
@@ -1731,7 +1736,8 @@ static int keys_fill(struct lu_context *ctx)
 			LINVRNT(key->lct_init != NULL);
 			LINVRNT(key->lct_index == i);
 
-			LASSERT(key->lct_owner != NULL);
+			LASSERT(key->lct_owner != NULL ||
+				!IS_ENABLED(CONFIG_MODULES));
 			if (!(ctx->lc_tags & LCT_NOREF) &&
 			    try_module_get(key->lct_owner) == 0) {
 				/* module is unloading, skip this key */

@@ -122,6 +122,20 @@ static int lustre_fill_super(struct super_block *sb, struct fs_context *fc)
 	ENTRY;
 	CDEBUG(D_MOUNT|D_VFSTRACE, "VFS Op: sb %p\n", sb);
 
+	/*
+	 * When built-in (CONFIG_MODULES=n), LNet and ptlrpc portals may
+	 * have been deferred at boot because network interfaces weren't
+	 * up yet. Complete the initialization now.
+	 */
+	if (!IS_ENABLED(CONFIG_MODULES)) {
+		extern int ptlrpc_ensure_portals(void);
+		rc = ptlrpc_ensure_portals();
+		if (rc) {
+			CERROR("lustre: deferred ptlrpc init failed: %d\n", rc);
+			RETURN(rc);
+		}
+	}
+
 	lsi = lustre_init_lsi(fc, sb);
 	if (!lsi)
 		RETURN(-ENOMEM);

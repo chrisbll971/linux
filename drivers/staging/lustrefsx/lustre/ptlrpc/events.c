@@ -639,12 +639,24 @@ static int ptlrpc_ni_init(void)
 	return 0;
 }
 
+bool ptlrpc_portals_deferred;
+
 int ptlrpc_init_portals(void)
 {
         int   rc = ptlrpc_ni_init();
 
         if (rc != 0) {
                 CERROR("network initialisation failed\n");
+		/*
+		 * When built-in (CONFIG_MODULES=n), LNet may fail to start
+		 * at boot because network interfaces aren't up yet. Don't
+		 * fail the whole ptlrpc subsystem — defer to first mount.
+		 */
+		if (!IS_ENABLED(CONFIG_MODULES)) {
+			CWARN("ptlrpc: deferring LNet init to first mount\n");
+			ptlrpc_portals_deferred = true;
+			return 0;
+		}
 		return rc;
         }
         rc = ptlrpcd_addref();
@@ -654,6 +666,72 @@ int ptlrpc_init_portals(void)
         CERROR("rpcd initialisation failed\n");
         ptlrpc_ni_fini();
         return rc;
+}
+
+/**
+ * Complete deferred ptlrpc portal initialization. Called at mount time
+ * when built-in and LNet wasn't available at boot.
+ * Returns 0 on success or if portals are already initialized.
+ */
+int ptlrpc_ensure_portals(void)
+{
+	int rc;
+
+	if (!ptlrpc_portals_deferred)
+		return 0;
+
+	CWARN("ptlrpc: completing deferred portal initialization\n");
+
+	rc = ptlrpc_ni_init();
+	if (rc != 0) {
+		CERROR("ptlrpc: deferred network init failed: rc = %d\n", rc);
+		return rc;
+	}
+	rc = ptlrpcd_addref();
+	if (rc != 0) {
+		CERROR("ptlrpc: deferred rpcd init failed\n");
+		ptlrpc_ni_fini();
+		return rc;
+	}
+
+	ptlrpc_portals_deferred = false;
+
+	/* Complete the init steps that were skipped in ptlrpc_module_init */
+	rc = ptlrpc_connection_init();
+	if (rc)
+		goto err_portals;
+	rc = ptlrpc_start_pinger();
+	if (rc)
+		goto err_conn;
+	rc = ldlm_init();
+	if (rc)
+		goto err_pinger;
+	rc = sptlrpc_init();
+	if (rc)
+		goto err_ldlm;
+	rc = ptlrpc_nrs_init();
+	if (rc)
+		goto err_sptlrpc;
+	rc = nodemap_mod_init();
+	if (rc)
+		goto err_nrs;
+
+	CWARN("ptlrpc: deferred initialization complete\n");
+	return 0;
+
+err_nrs:
+	ptlrpc_nrs_fini();
+err_sptlrpc:
+	sptlrpc_fini();
+err_ldlm:
+	ldlm_exit();
+err_pinger:
+	ptlrpc_stop_pinger();
+err_conn:
+	ptlrpc_connection_fini();
+err_portals:
+	ptlrpc_exit_portals();
+	return rc;
 }
 
 void ptlrpc_exit_portals(void)

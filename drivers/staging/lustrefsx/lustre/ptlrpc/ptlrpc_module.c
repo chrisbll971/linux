@@ -75,6 +75,14 @@ static __init int ptlrpc_init(void)
 	if (rc)
 		GOTO(err_cache, rc);
 
+	/*
+	 * When built-in and LNet init was deferred (no network at boot),
+	 * skip the LNet-dependent init steps. They'll be completed by
+	 * ptlrpc_ensure_portals() at first mount time.
+	 */
+	if (ptlrpc_portals_deferred)
+		RETURN(0);
+
 	rc = ptlrpc_connection_init();
 	if (rc)
 		GOTO(err_portals, rc);

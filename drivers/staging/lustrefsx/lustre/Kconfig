@@ -1,6 +1,5 @@
 config LUSTREFSX_FS
 	tristate "Lustre file system client support"
-	depends on m
 	select LUSTREFSX_LIBCFS
 	depends on LUSTREFSX_LNET
 	select CRYPTO

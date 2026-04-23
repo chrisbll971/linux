@@ -4689,7 +4689,14 @@ LNetGetId(unsigned int index, struct lnet_processid *id)
 	int		  cpt;
 	int		  rc = -ENOENT;
 
-	LASSERT(the_lnet.ln_refcount > 0);
+	/*
+	 * When built-in (CONFIG_MODULES=n) and no network interfaces are
+	 * configured at boot, LNet may not have started yet. In the module
+	 * world this couldn't happen because lustre.ko wouldn't load before
+	 * lnet.ko. Return -ENOENT so callers just see "no NIDs available".
+	 */
+	if (the_lnet.ln_refcount <= 0)
+		return -ENOENT;
 
 	cpt = lnet_net_lock_current();
 

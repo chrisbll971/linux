@@ -94,7 +94,9 @@ void ptlrpc_add_unreplied(struct ptlrpc_request *req);
 
 /* events.c */
 int ptlrpc_init_portals(void);
+int ptlrpc_ensure_portals(void);
 void ptlrpc_exit_portals(void);
+extern bool ptlrpc_portals_deferred;
 
 void ptlrpc_request_handle_notconn(struct ptlrpc_request *);
 void lustre_assert_wire_constants(void);
